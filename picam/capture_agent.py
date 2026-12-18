@@ -23,11 +23,11 @@ from pathlib import Path
 
 
 # --- Configuration ---
-CAPTURE_DIR = str(Path.home() / "squirrels" / "photos")
-# Desktop host for sending photos via SSH
+CAPTURE_DIR = str(Path.home() / "squirrelcam" / "outbox")
+# Desktop host for sending photos via SSH (rsync destination)
 # Replace with your desktop's username and IP address
 DESKTOP_HOST = "youruser@desktop-ip"  # e.g., "user@192.168.1.50"
-DESKTOP_FOLDER = "/path/on/desktop/to/photos/incoming"
+DESKTOP_FOLDER = "/home/benmccary/dev/squirrel-net/photos/inbox"
 
 # Trigger mode: "pir" (PIR sensor on GPIO pin) or "periodic" (every N seconds)
 TRIGGER_MODE = "pir"          # "pir" or "periodic"

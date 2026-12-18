@@ -1,0 +1,19 @@
+# squirrel-detector: YOLO-powered fast squirrel detection
+# Built on top of existing squirrelid:dev (has ROCm PyTorch + transformers pre-installed)
+ARG BASE_IMAGE=squirrelid:dev
+FROM ${BASE_IMAGE}
+
+WORKDIR /app
+
+RUN apt-get update -qq && \
+    # Minimal X11/OpenGL/GLIB deps needed by opencv-python (pulled in by ultralytics)
+    apt-get install -y --no-install-recommends \
+        libgl1 libxcb1 libx11-6 libglib2.0-0 2>/dev/null && \
+    apt-get clean && rm -rf /var/lib/apt/lists/* && \
+    # Install ultralytics (includes opencv-python which needs the deps above)
+    python3 -m pip install --no-cache-dir ultralytics && \
+    # Verify
+    python3 -c "from ultralytics import YOLO; print('YOLO OK')" 2>&1
+
+COPY detect.py .
+CMD ["python3", "detect.py"]

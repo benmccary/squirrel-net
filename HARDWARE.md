@@ -97,16 +97,16 @@ SSH into the Pi and create a capture script. This is a simple version that takes
 
 ```bash
 ssh pi@squirrel-cam.local
-mkdir -p /home/pi/squirrels/scripts
+mkdir -p /home/pi/squirrelcam/scripts
 ```
 
-Create `/home/pi/squirrels/scripts/capture.py` with these contents:
+Create `/home/pi/squirrelcam/scripts/capture.py` with these contents:
 
 ```python
 import subprocess, time, os, json, sys
 from datetime import datetime
 
-CAPTURE_DIR = "/home/pi/squirrels/photos"
+CAPTURE_DIR = "/home/pi/squirrelcam/outbox"
 UPLOAD_URL = "http://<your-host-ip>:8000/upload"  # Will be filled in once host API exists
 INTERVAL = 2  # seconds between captures when active
 ACTIVE_HOURS = (5, 21)  # only capture during daylight hours
@@ -148,7 +148,7 @@ while True:
 To test without uploading yet, just comment out the `requests.post` line and run:
 
 ```bash
-python3 /home/pi/squirrels/scripts/capture.py
+python3 /home/pi/squirrelcam/scripts/capture.py
 ```
 
 This will capture one photo every 2 seconds during hours 5AM-9PM. The Pi Camera Module 3 takes 1080p/4K photos at ~5MB each — expect about 900 photos per active day (~7.5GB/day). You'll want to rotate photos or delete them from the Pi once they're on the host.
@@ -172,7 +172,7 @@ After=network-online.target
 [Service]
 Type=simple
 User=pi
-ExecStart=/usr/bin/python3 /home/pi/squirrels/scripts/capture.py
+ExecStart=/usr/bin/python3 /home/pi/squirrelcam/scripts/capture.py
 Restart=always
 RestartSec=10
 
