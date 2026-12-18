@@ -6,13 +6,63 @@ photos into a folder (or syncs them) and this same pipeline processes them.
 
 ## How it works
 
-1. **Detect**: OWLv2 (zero-shot, prompt "a photo of a squirrel") finds squirrels. No training needed.
-2. **Embed**: each crop becomes a vector with DINOv2 (CLS + mean patch tokens, L2-normalised).
-3. **Cluster**: agglomerative clustering proposes "these crops are probably the same squirrel";
-   contact sheets are written so you can eyeball them.
-4. **Label**: you name clusters (`Bandit`, `Notch-ear`...).
-5. **Identify**: new photos are matched to labeled crops by cosine similarity; if nothing is close
-   enough the result is `unknown/new`.
+The system has two stages: **capture** (on the Pi) and **filtering** (on the desktop).
+
+1. **Capture**: The Raspberry Pi watches for motion (ROI on the feeder area only), takes burst photos,
+   and rsyncs them to `photos/inbox/` on the desktop. No neural networks run on the Pi — it uses a
+   lightweight `--no-detect` mode (~127MB memory).
+2. **Filter**: A systemd timer runs `classify_squirrels.py` every 4 hours on the desktop. It launches a
+   Docker container with YOLO11x (via ultralytics on ROCm GPU) that scans inbox photos and moves them
+   to `squirrels/` or `not-squirrels/` based on animal detection confidence.
+3. **Identify**: The remaining squirrel photos are processed by the squirrel ID pipeline (embed + cluster).
+
+### Desktop filtering
+
+```bash
+# Check timer status
+systemctl --user list-timers | grep squirrel
+
+# Run classification manually now
+./classify_now.sh
+
+# View classified photos
+ls photos/squirrels/
+ls photos/not-squirrels/
+```
+
+The Docker image `squirrel-detector:latest` (extends `squirrelid:dev`) contains YOLO11x via ultralytics.
+It detects COCO animal classes: bird, cat, dog, horse, sheep, cow, elephant, bear, zebra, giraffe, plus
+any custom classes configured on the Pi (Rabbit, Raccoon, Fox). Photos with any detected animal at
+confidence >= threshold are kept as potential squirrel candidates.
+
+Configure the detection in `config.env` on the Pi:
+
+| Setting | Example | Description |
+|---|---|---|
+| `SQUIRREL_CLASSES` | `bird,cat,dog,bear,Rabbit,Raccoon,Fox` | Animal classes to keep |
+| Photos stay in inbox | Classify manually, then check `photos/squirrels/` and `photos/not-squirrels/` |
+
+## Pi setup (motion-only, no detection)
+
+The Pi runs motion detection only — no neural network loading. The service file uses `--no-detect`:
+
+```bash
+# On the Pi: verify --no-detect is in place
+grep ExecStart /etc/systemd/system/squirrelcam.service
+
+# After making changes:
+sudo systemctl daemon-reload
+sudo systemctl restart squirrelcam
+```
+
+Config (`~/squirrelcam/config.env`):
+
+| Setting | Example | Description |
+|---|---|---|
+| `SQUIRREL_CLASSES` | `bird,cat,dog,bear,Rabbit,Raccoon,Fox` | Animal classes to forward (not filtered on Pi) |
+| Desktop receives photos in `inbox/`, then the desktop's systemd timer runs YOLO filtering every 4h.
+
+3. **Identify**: The remaining squirrel photos are processed by the squirrel ID pipeline (embed + cluster).
 
 Be realistic: generic embeddings pick up pose, lighting and background as much as identity, so
 expect messy clusters at first. The fix is the labeled data you're collecting now: once you have
