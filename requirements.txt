@@ -1,0 +1,20 @@
+transformers>=4.45
+timm
+scikit-learn>=1.3
+pillow>=10
+tqdm
+numpy
+# web UI
+fastapi
+uvicorn
+# Needed by fetch_dataset.py and extract_frames.py. wildlife-datasets itself is installed with --no-deps in
+# the Dockerfile, so every package it imports at startup has to be listed here.
+pandas
+opencv-python-headless
+pycocotools
+datasets
+matplotlib
+requests
+python-docx
+pyinaturalist
+gdown

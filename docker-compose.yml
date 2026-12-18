@@ -1,0 +1,62 @@
+x-build: &build
+  context: .
+  args:
+    BASE_IMAGE: ${BASE_IMAGE:-rocm/pytorch:latest}
+
+services:
+  # Command-line tool: ingest, bench, identify, ...   docker compose run --rm squirrelid <command>
+  squirrelid:
+    build: *build
+    image: squirrelid:dev
+    devices:
+      - /dev/kfd
+      - /dev/dri
+    group_add:
+      - video
+      # numeric GID of the host's "render" group: getent group render | cut -d: -f3
+      - "${RENDER_GID:-992}"
+    ipc: host
+    cap_add:
+      - SYS_PTRACE
+    security_opt:
+      - seccomp=unconfined
+    environment:
+      HF_HOME: /hf-cache
+      SQUIRREL_DATA: /data
+      # Everything below is configurable from the .env file next to this one.
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
+      SQUIRREL_DETECTOR: ${SQUIRREL_DETECTOR:-google/owlv2-base-patch16-ensemble}
+      SQUIRREL_EMBEDDER: ${SQUIRREL_EMBEDDER:-facebook/dinov2-base}
+      SQUIRREL_QUERY: ${SQUIRREL_QUERY:-a photo of a squirrel}
+      SQUIRREL_WHOLE: ${SQUIRREL_WHOLE:-0}      # 1 = pad to square, no cropping (see README)
+      HF_HUB_DISABLE_TELEMETRY: "1"            # no anonymous usage pings when downloading models
+      DO_NOT_TRACK: "1"
+    volumes:
+      - ./data:/data                              # db, crops, benchmark datasets, outputs
+      - ${PHOTOS_DIR:-./data/photos}:/photos:ro   # YOUR photos, mounted read-only at /photos
+      - ./squirrelid.py:/app/squirrelid.py        # edit on host, no rebuild needed
+      - ./fetch_dataset.py:/app/fetch_dataset.py
+      - ./extract_frames.py:/app/extract_frames.py
+      - hf-cache:/hf-cache                        # model + dataset downloads persist
+
+  # Web UI for reviewing and labeling:   docker compose up -d ui   then open http://localhost:8080
+  # It loads no models, so it needs no GPU.
+  ui:
+    build: *build
+    image: squirrelid:dev
+    entrypoint: ["python3", "-m", "uvicorn", "webapp:app", "--host", "0.0.0.0", "--port", "8080"]
+    ports:
+      # localhost only by default. The UI has no password: set UI_BIND=0.0.0.0 only on a network you trust.
+      - "${UI_BIND:-127.0.0.1}:${UI_PORT:-8080}:8080"
+    environment:
+      SQUIRREL_DATA: ${UI_DATA:-/data}            # UI_DATA=/data/dev to browse stand-in data
+    volumes:
+      - ./data:/data
+      - ${PHOTOS_DIR:-./data/photos}:/photos:ro   # so the full source photo can be shown
+      - ./squirrelid.py:/app/squirrelid.py
+      - ./webapp.py:/app/webapp.py
+      - ./ui.html:/app/ui.html
+    restart: unless-stopped
+
+volumes:
+  hf-cache:

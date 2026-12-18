@@ -1,0 +1,28 @@
+# Everything the system generates or downloads: database, crops, sheets, datasets, video frames.
+# (This is the folder with thousands of files, and your private photos.)
+data/
+
+# Your photos, if you keep them inside this folder
+photos/
+
+# Your settings and secrets (Telegram bot token, API keys). Commit env.example instead.
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# AI model downloads (HuggingFace, PyTorch caches)
+.pt
+.safetensors
+.gguf
+.cache/huggingface/
+.cache/torch/
+models/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store

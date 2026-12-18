@@ -1,0 +1,187 @@
+# squirrelid
+
+Tell individual squirrels apart from yard photos. Runs in Docker on a Framework Desktop
+(Ryzen AI Max+ 395, Radeon 8060S / gfx1151) via ROCm. Later, a Raspberry Pi just drops
+photos into a folder (or syncs them) and this same pipeline processes them.
+
+## How it works
+
+1. **Detect**: OWLv2 (zero-shot, prompt "a photo of a squirrel") finds squirrels. No training needed.
+2. **Embed**: each crop becomes a vector with DINOv2 (CLS + mean patch tokens, L2-normalised).
+3. **Cluster**: agglomerative clustering proposes "these crops are probably the same squirrel";
+   contact sheets are written so you can eyeball them.
+4. **Label**: you name clusters (`Bandit`, `Notch-ear`...).
+5. **Identify**: new photos are matched to labeled crops by cosine similarity; if nothing is close
+   enough the result is `unknown/new`.
+
+Be realistic: generic embeddings pick up pose, lighting and background as much as identity, so
+expect messy clusters at first. The fix is the labeled data you're collecting now: once you have
+a few dozen verified crops per squirrel, fine-tune the embedder with metric learning (triplet /
+ArcFace loss). Individual cues that work: tail shape and thickness, ear nicks, scars,
+color morph (grey/black/fox), belly and face markings.
+
+## Host prerequisites
+
+- Recent Linux kernel + amdgpu driver (a current distro kernel is generally fine for Strix Halo).
+- Docker + compose plugin. Your user must be able to access `/dev/kfd` and `/dev/dri`
+  (groups `video` and `render`).
+- Find the render GID and export it: `export RENDER_GID=$(getent group render | cut -d: -f3)`
+
+## Run it
+
+```bash
+mkdir -p data/photos            # put test photos here (jpg/png)
+docker compose build
+
+docker compose run --rm squirrelid check            # GPU smoke test: must say OK
+docker compose run --rm squirrelid ingest /data/photos
+docker compose run --rm squirrelid cluster          # writes data/sheets/cluster_*.jpg
+# look at the sheets, then name them:
+docker compose run --rm squirrelid label --cluster 0 --name Bandit
+docker compose run --rm squirrelid label --cluster 3 --name Notch
+# a sheet mixing two squirrels? relabel specific crops by id (#123 shown under each thumb):
+docker compose run --rm squirrelid label --ids 41 57 --name Notch
+docker compose run --rm squirrelid identify /data/new_photos   # annotated copies in data/identified/
+docker compose run --rm squirrelid eval
+```
+
+Tunables: `cluster --distance` (lower = more, purer clusters), `identify --min-sim`
+(higher = more "unknown"; by default it is chosen from your labeled crops), `ingest --threshold` (detector confidence). Models can be swapped via
+`SQUIRREL_DETECTOR` / `SQUIRREL_EMBEDDER` env vars (e.g. `facebook/dinov2-large`).
+
+Debug shell: `docker compose run --rm --entrypoint bash squirrelid`
+
+## Troubleshooting
+
+- `check` says GPU not available: confirm `ls /dev/kfd /dev/dri`, group membership, and `RENDER_GID`.
+  Silent CPU fallback is the classic Strix Halo failure; the code still works but is slow.
+  `rocm/pytorch:latest` can drift, so pin a tag that works.
+- `invalid device function`: the PyTorch build lacks gfx1151 kernels; use a ROCm 7.x image.
+- Hangs / crashes on first kernels: try `HSA_ENABLE_SDMA=0`, and check your kernel version
+  (some Strix Halo reports needed `amdgpu.cwsr_enable=0` on older kernels).
+- Model weights are downloaded once into the `hf-cache` volume (needs internet on first run).
+
+## Data collection tips for the Pi
+
+- Capture bursts (3-5 frames) when the motion sensor fires; different angles of the same visit are gold.
+- Keep the file mtime/EXIF timestamp: `eval` uses it to avoid scoring near-duplicate frames.
+- Same camera position and decent light (or IR consistently) makes identification much easier.
+
+## Choosing an embedder: test on a public dataset first
+
+The embedder turns a photo into a vector; the quality of those vectors decides how well individuals
+are separated. Two are supported out of the box:
+
+- `facebook/dinov2-base` (default): a general-purpose vision model.
+- `hf-hub:BVRA/MegaDescriptor-L-384`: **MegaDescriptor**, trained specifically so photos of the same
+  individual animal land close together, across many species. Not trained on squirrels.
+
+No public squirrel re-ID dataset exists (that I could find), so use a similar public dataset to compare
+the two, then check the winner on your own photos. Keep `HF_HUB_OFFLINE=0` while downloading.
+
+```bash
+docker compose build
+# download a small dataset (spotted hyenas, 109 individuals) and export folder-per-individual
+docker compose run --rm --entrypoint python3 squirrelid /app/fetch_dataset.py SpottedHyenaID109
+# score both embedders on it
+docker compose run --rm squirrelid bench /data/bench/SpottedHyenaID109
+```
+
+`bench` reports top-1/top-5 retrieval, average same- vs different-individual similarity and AUC, both
+raw and "centered" (shared component removed). Pick the embedder with the best numbers, then set it:
+`SQUIRREL_EMBEDDER=hf-hub:BVRA/MegaDescriptor-L-384` in `.env` and run `reembed` to rebuild stored vectors
+(the database refuses to mix vectors from different embedders).
+
+Other datasets: any class name from the wildlife-datasets docs works with `fetch_dataset.py`
+(e.g. `LeopardID102`; datasets hosted on Kaggle need a Kaggle login and are not supported here).
+Your own labeled photos work too: put them in `data/bench/mine/<squirrel name>/*.jpg` and run
+`bench /data/bench/mine --detect`.
+
+Note: hyenas and leopards have spot patterns, which is an easier cue than anything squirrels have. A good
+score there shows the pipeline and embedder work; it does not guarantee the same accuracy on squirrels.
+
+### Reading the `bench` table
+
+Each embedder is scored twice per preprocessing mode: `[crop]` uses the model's default preprocessing,
+which centre-crops the image (it can cut off a squirrel's tail), and `[whole]` pads the image to a square and
+resizes it without cropping. `yardN` is top-1 accuracy when only N random individuals are present
+(default 8, averaged over 200 random draws), which is closer to a real backyard than a 100-way test.
+Change them with `--yard` and `--trials`, or limit the modes with `--preproc whole`.
+
+If `[whole]` wins, turn it on for the real pipeline with `SQUIRREL_WHOLE=1` in `.env`, then run `reembed`.
+
+### Other test commands
+
+- `augtest`: do stored crops match their own altered copies (crop/brightness/blur) better than other
+  squirrels? Needs at least 2 crops.
+- `compare --center`: like `compare`, with the shared component removed.
+
+## Privacy: what stays on your machine
+
+Photos, crops, vectors and the database stay in `./data`. The code uploads nothing. Network access is only
+used to download models and datasets from Hugging Face, and (at build time) the base image and Python
+packages. Once models are cached, set `HF_HUB_OFFLINE=1` in `.env` to block the network entirely.
+Hugging Face download telemetry is disabled in `docker-compose.yml`.
+
+## Web UI: review and label your squirrels
+
+```bash
+docker compose build
+docker compose up -d ui          # then open http://localhost:8080
+```
+
+The UI reads and writes the same database as the command-line tool, and loads no models, so it needs no GPU.
+
+- **Review**: crops nobody has named yet, grouped by how similar they look. Click photos to select the ones
+  that do not belong, then **Assign name**, **New squirrel**, or **Not a squirrel**. With nothing selected,
+  the buttons act on the whole group. If a group closely matches a squirrel you already named, an
+  **Assign to ...** button appears. The *looseness* slider changes how aggressively crops are merged
+  (lower = stricter groups); **Auto** picks a value from your data.
+- **Squirrels**: everything you have named, with counts and visits. Select photos to move them to another
+  name, send them back to Review (**Unlabel**), or mark them as not squirrels. **Rename / merge** renames a
+  squirrel, and using an existing name merges the two. Crops marked "not a squirrel" are listed at the bottom
+  and can be restored.
+- **Visits**: frames within 5 minutes of each other count as one visit, newest first.
+- The corner button on any photo opens the full source photo with the detection box drawn on it, which is the
+  quickest way to see whether the detector found the right thing.
+
+After you have named some squirrels, run `docker compose run --rm squirrelid eval` and `identify` as before:
+the names you set here are the labels they use. The more you label, the better the suggestions.
+
+The UI has no password. By default it only listens on this computer (`localhost`). Set `UI_BIND=0.0.0.0` in
+`.env` only on a network you trust (for example to label from a phone on your home Wi-Fi), and `UI_PORT` to
+change the port.
+
+### Try the UI before you have your own photos
+
+Load some benchmark photos as stand-in crops into a separate, throwaway data folder (the command refuses to
+write stand-in data anywhere that is not named `dev...`):
+
+```bash
+docker compose run --rm -e SQUIRREL_DATA=/data/dev squirrelid devdata /data/bench/SpottedHyenaID109 --n-ids 15 --per-id 9
+echo "UI_DATA=/data/dev" >> .env
+docker compose up -d --force-recreate ui
+```
+
+Three individuals are pre-named so you can see the "looks like ..." suggestions. When you are done, delete the
+`UI_DATA=` line from `.env`, run `docker compose up -d --force-recreate ui` again, and optionally
+`rm -r data/dev`.
+
+## Getting your first photos: video clips
+
+Prop a phone at the window and record a few minutes of the feeder, then turn the clip into stills:
+
+```bash
+mkdir -p data/videos             # copy your .mp4/.mov clips here
+docker compose run --rm --entrypoint python3 squirrelid /app/extract_frames.py /data/videos --every 0.5
+docker compose run --rm squirrelid ingest /data/frames
+docker compose up -d ui
+```
+
+`extract_frames.py` keeps a frame only when the picture changed (so an empty feeder produces nothing).
+Useful options: `--every 1` (seconds between candidate frames), `--min-change 0` (keep every candidate),
+`--start "2026-11-21 14:05"` (set the clip's start time; otherwise it is estimated from the file's modified
+time and length). Frame times are stored so Visits and `eval` see the right order.
+
+Shoot through the glass as you will with the final camera: how well detection works through your actual window
+is the biggest unknown right now. If few squirrels are found, try `ingest --threshold 0.1`.

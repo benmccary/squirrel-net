@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Squirrel ID</title>
+<style>
+  :root {
+    --bg: #fafaf7; --fg: #1d1d1b; --muted: #6b6b66; --card: #ffffff; --line: #e2e1da;
+    --accent: #b4531e; --accent-fg: #ffffff; --sel: #2563eb; --bad: #b42318; --ok: #2f7d4f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161614; --fg: #ecebe6; --muted: #9a998f; --card: #1f1f1c; --line: #34332e;
+      --accent: #e07b3f; --accent-fg: #1a1a18; --sel: #6ea0ff; --bad: #ff7b6b; --ok: #5fbf86;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line);
+           padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+  h1 { font-size: 18px; margin: 0; }
+  nav { display: flex; gap: 4px; }
+  nav button { background: none; border: 0; color: var(--muted); padding: 6px 12px; border-radius: 8px;
+               font: inherit; cursor: pointer; }
+  nav button.on { background: var(--card); color: var(--fg); box-shadow: 0 0 0 1px var(--line); font-weight: 600; }
+  #chips { margin-left: auto; color: var(--muted); font-size: 13px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px;
+          margin-bottom: 16px; }
+  .card h2 { font-size: 16px; margin: 0 0 2px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .meta { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; margin: 10px 0; }
+  .tw { position: relative; }
+  .thumb { display: block; width: 100%; aspect-ratio: 1; padding: 0; border: 3px solid transparent;
+           border-radius: 10px; overflow: hidden; cursor: pointer; background: var(--line); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb.sel { border-color: var(--sel); }
+  .thumb.sel::after { content: "\2713"; position: absolute; left: 6px; top: 6px; width: 20px; height: 20px;
+                      border-radius: 50%; background: var(--sel); color: #fff; font-size: 13px;
+                      line-height: 20px; text-align: center; }
+  .zoom { position: absolute; right: 5px; top: 5px; width: 24px; height: 24px; border: 0; border-radius: 6px;
+          background: rgba(0,0,0,.55); color: #fff; cursor: pointer; font-size: 14px; line-height: 24px; padding: 0; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .bar .note { color: var(--muted); font-size: 13px; margin-left: auto; }
+  input[type=text], input:not([type]) { font: inherit; padding: 7px 10px; border-radius: 8px;
+         border: 1px solid var(--line); background: var(--bg); color: var(--fg); min-width: 190px; }
+  button.btn { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line);
+               background: var(--card); color: var(--fg); cursor: pointer; }
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+  button.btn.danger { color: var(--bad); }
+  button.btn:hover { filter: brightness(1.06); }
+  .tools { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-bottom: 14px;
+           color: var(--muted); font-size: 13px; }
+  .tools input[type=range] { width: 200px; vertical-align: middle; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 10px; }
+  code { background: var(--card); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; font-size: 13px; }
+  .tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  #lb { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.8); display: flex;
+        align-items: center; justify-content: center; padding: 16px; }
+  #lb[hidden] { display: none; }
+  .lbcard { max-width: 96vw; max-height: 94vh; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+  .lbwrap { position: relative; display: inline-block; line-height: 0; }
+  .lbwrap img { max-width: 94vw; max-height: 80vh; border-radius: 8px; }
+  .bbox { position: absolute; border: 3px solid #ff5a36; border-radius: 4px; pointer-events: none; }
+  .cap { color: #eee; font-size: 13px; text-align: center; }
+  #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%) translateY(20px); opacity: 0;
+           background: var(--fg); color: var(--bg); padding: 9px 16px; border-radius: 10px; font-size: 14px;
+           transition: all .2s; pointer-events: none; z-index: 30; max-width: 90vw; }
+  #toast.show { opacity: 1; transform: translateX(-50%); }
+  #toast.bad { background: var(--bad); color: #fff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Squirrel ID</h1>
+  <nav id="tabs">
+    <button type="button" data-tab="review" class="on">Review</button>
+    <button type="button" data-tab="squirrels">Squirrels</button>
+    <button type="button" data-tab="visits">Visits</button>
+  </nav>
+  <div id="chips"></div>
+</header>
+<main id="main"></main>
+<datalist id="names"></datalist>
+<div id="lb" hidden></div>
+<div id="toast" role="status"></div>
+
+<script>
+"use strict";
+const state = { tab: "review", distance: null, summary: null };
+const $ = (s, el = document) => el.querySelector(s);
+
+// Build DOM with textContent only, so names and file names can never inject markup.
+function h(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    e.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return e;
+}
+
+async function api(path, body) {
+  const opts = body === undefined ? undefined :
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const r = await fetch(path, opts);
+  if (!r.ok) {
+    let msg = r.statusText;
+    try { const j = await r.json(); msg = j.detail || msg; } catch (_) {}
+    throw new Error(typeof msg === "string" ? msg : "Request failed");
+  }
+  return r.json();
+}
+
+function toast(msg, bad = false) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.className = bad ? "show bad" : "show";
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { t.className = ""; }, 3200);
+}
+
+const fmt = ts => ts ? new Date(ts * 1000).toLocaleString() : "";
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const empty = (...kids) => h("div", { class: "empty" }, ...kids);
+
+// ---------------------------------------------------------------- thumbnails and lightbox
+function thumb(d, sel) {
+  const b = h("button", {
+    class: "thumb", type: "button", "aria-pressed": "false",
+    title: d.src + (d.name ? " - " + d.name : ""),
+    onclick: () => {
+      if (sel.has(d.id)) { sel.delete(d.id); b.classList.remove("sel"); b.setAttribute("aria-pressed", "false"); }
+      else { sel.add(d.id); b.classList.add("sel"); b.setAttribute("aria-pressed", "true"); }
+      if (sel.onchange) sel.onchange();
+    },
+  }, h("img", { src: `/img/crop/${d.id}`, loading: "lazy", alt: "" }));
+  const z = h("button", {
+    class: "zoom", type: "button", title: "View the source photo",
+    onclick: e => { e.stopPropagation(); lightbox(d); },
+  }, "⤢");
+  return h("div", { class: "tw" }, b, z);
+}
+
+function lightbox(d) {
+  const lb = $("#lb");
+  const close = () => { lb.hidden = true; lb.replaceChildren(); document.removeEventListener("keydown", onKey); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  const box = h("div", { class: "bbox", hidden: "" });
+  const cap = h("div", { class: "cap" });
+  const img = h("img", { src: `/img/source/${d.id}`, alt: "" });
+  let fellBack = false;
+  img.addEventListener("load", () => {
+    if (fellBack || !(d.box[2] > d.box[0])) return;
+    const W = img.naturalWidth, H = img.naturalHeight;
+    Object.assign(box.style, {
+      left: (d.box[0] / W * 100) + "%", top: (d.box[1] / H * 100) + "%",
+      width: ((d.box[2] - d.box[0]) / W * 100) + "%", height: ((d.box[3] - d.box[1]) / H * 100) + "%",
+    });
+    box.hidden = false;
+  });
+  img.addEventListener("error", () => {
+    if (fellBack) return;
+    fellBack = true;
+    img.src = `/img/crop/${d.id}`;
+    cap.textContent = "The source photo is not available here, showing the crop. ";
+  });
+  cap.textContent = `${d.src}${d.name ? " - " + d.name : ""} - detector score ${(d.score || 0).toFixed(2)} - ${fmt(d.taken)}`;
+  lb.replaceChildren(h("div", { class: "lbcard", onclick: e => e.stopPropagation() },
+    h("div", { class: "lbwrap" }, img, box), cap));
+  lb.onclick = close;
+  lb.hidden = false;
+  document.addEventListener("keydown", onKey);
+}
+
+// ---------------------------------------------------------------- shared action bar
+// targets(): ids the buttons act on. done(): re-render afterwards.
+function actions(targets, done, opts = {}) {
+  const input = h("input", { type: "text", list: "names", placeholder: "Squirrel name", maxlength: "60",
+                             "aria-label": "Squirrel name" });
+  const note = h("span", { class: "note" });
+  const run = async (path, extra, msg) => {
+    const ids = targets();
+    if (!ids.length) { toast("Select at least one photo first.", true); return; }
+    try {
+      const r = await api(path, { ids, ...extra });
+      toast(msg(r, ids.length));
+      await done();
+    } catch (e) { toast(e.message, true); }
+  };
+  const assign = (name) => run("/api/label", { name }, (r) => `Labeled ${plural(r.updated, "photo")} as ${r.name}.`);
+  const bar = h("div", { class: "bar" },
+    input,
+    h("button", { class: "btn primary", type: "button", onclick: () => {
+      const n = input.value.trim();
+      if (!n) { toast("Type a name first.", true); input.focus(); return; }
+      assign(n);
+    } }, opts.assignLabel || "Assign name"),
+    opts.suggestion && h("button", { class: "btn primary", type: "button",
+      title: "Best match among your named squirrels, by similarity",
+      onclick: () => assign(opts.suggestion.name) },
+      `Assign to ${opts.suggestion.name} (${opts.suggestion.score.toFixed(2)})`),
+    opts.showNew && h("button", { class: "btn", type: "button",
+      onclick: () => run("/api/new_squirrel", {}, (r) => `New squirrel: ${r.name}.`) }, "New squirrel"),
+    opts.showUnlabel && h("button", { class: "btn", type: "button",
+      onclick: () => run("/api/unlabel", {}, (r) => `Moved ${plural(r.updated, "photo")} back to Review.`) },
+      "Unlabel"),
+    h("button", { class: "btn danger", type: "button",
+      onclick: () => run("/api/reject", {}, (r) => `Marked ${plural(r.updated, "photo")} as not a squirrel.`) },
+      "Not a squirrel"),
+    note);
+  return { el: bar, note };
+}
+
+// ---------------------------------------------------------------- Review tab
+function groupCard(g, index, rerender) {
+  const sel = new Set();
+  const grid = h("div", { class: "grid" });
+  g.dets.forEach(d => grid.append(thumb(d, sel)));
+  const targets = () => (sel.size ? [...sel] : g.ids);
+  const a = actions(targets, rerender, { showNew: true, suggestion: g.suggestion });
+  const refresh = () => {
+    a.note.textContent = sel.size ? `Acts on the ${sel.size} selected` : `Acts on all ${g.size} in this group`;
+  };
+  sel.onchange = refresh;
+  refresh();
+  const extra = g.size > g.dets.length ? h("div", { class: "meta" }, `Showing ${g.dets.length} of ${g.size}.`) : null;
+  return h("section", { class: "card" },
+    h("h2", {}, `Group ${index + 1}`, h("span", { class: "tag" }, plural(g.size, "crop"))),
+    h("div", { class: "meta" }, "Click photos to select the ones that do not belong, then name or remove them. " +
+      "Use the corner button to see the full photo."),
+    grid, extra, a.el);
+}
+
+async function renderReview() {
+  const main = $("#main");
+  const q = state.distance == null ? "" : `?distance=${state.distance}`;
+  const data = await api("/api/groups" + q);
+  const rerender = async () => { const y = window.scrollY; await show("review"); window.scrollTo(0, y); };
+  main.replaceChildren();
+  if (state.summary.total === 0) {
+    main.append(empty("No crops yet. Add photos, then run ",
+      h("code", {}, "docker compose run --rm squirrelid ingest /photos")));
+    return;
+  }
+  if (!data.groups.length) {
+    main.append(empty("Nothing left to review. Every crop has a name or has been marked as not a squirrel."));
+    return;
+  }
+  const val = h("b", {}, data.distance_used != null ? data.distance_used.toFixed(2) : "");
+  const slider = h("input", { type: "range", min: "0.05", max: "0.8", step: "0.01",
+    value: String(data.distance_used ?? 0.35), "aria-label": "Group strictness",
+    oninput: () => { val.textContent = Number(slider.value).toFixed(2); },
+    onchange: () => { state.distance = Number(slider.value); show("review"); } });
+  main.append(h("div", { class: "tools" },
+    h("label", {}, "Group looseness ", slider, " ", val),
+    h("button", { class: "btn", type: "button", disabled: state.distance == null ? "" : false,
+      onclick: () => { state.distance = null; show("review"); } }, "Auto"),
+    h("span", {}, `${plural(data.groups_total, "group")} from ${plural(data.unreviewed, "unreviewed crop")}` +
+      (data.nn_distance != null ? `; typical nearest-neighbour distance ${data.nn_distance.toFixed(2)}` : "") +
+      ". Lower = stricter groups, higher = merge more."),
+  ));
+  if (data.groups_total > data.groups.length) {
+    main.append(h("div", { class: "meta" }, `Showing the largest ${data.groups.length} groups.`));
+  }
+  data.groups.forEach((g, i) => main.append(groupCard(g, i, rerender)));
+}
+
+// ---------------------------------------------------------------- Squirrels tab
+function squirrelCard(s, rerender) {
+  const sel = new Set();
+  const grid = h("div", { class: "grid" });
+  s.preview.forEach(d => grid.append(thumb(d, sel)));
+  const a = actions(() => [...sel], rerender, { showUnlabel: true, assignLabel: "Move to name" });
+  const refresh = () => { a.note.textContent = sel.size ? `${sel.size} selected` : "Select photos to move or remove them"; };
+  sel.onchange = refresh;
+  refresh();
+  const more = s.count > s.preview.length && h("button", { class: "btn", type: "button",
+    onclick: async (ev) => {
+      try {
+        const full = await api(`/api/squirrels/${encodeURIComponent(s.name)}`);
+        sel.clear();
+        grid.replaceChildren(...full.dets.map(d => thumb(d, sel)));
+        refresh();
+        ev.target.remove();
+      } catch (e) { toast(e.message, true); }
+    } }, `Show all ${s.count}`);
+  const rename = h("button", { class: "btn", type: "button", onclick: async () => {
+    const n = window.prompt(`Rename "${s.name}" to (an existing name merges the two):`, s.name);
+    if (n == null || n.trim() === "" || n.trim() === s.name) return;
+    try { const r = await api("/api/rename", { old: s.name, new: n }); toast(`Renamed to ${r.name}.`); await rerender(); }
+    catch (e) { toast(e.message, true); }
+  } }, "Rename / merge");
+  return h("section", { class: "card" },
+    h("h2", {}, s.name, h("span", { class: "tag" }, plural(s.count, "crop")), h("span", { class: "tag" }, plural(s.visits, "visit"))),
+    h("div", { class: "meta" }, `${fmt(s.first)} to ${fmt(s.last)}`),
+    grid, h("div", { class: "bar" }, more, rename), h("div", { style: "height:8px" }), a.el);
+}
+
+function rejectedCard(dets, rerender) {
+  const sel = new Set();
+  const grid = h("div", { class: "grid" });
+  dets.forEach(d => grid.append(thumb(d, sel)));
+  const btn = h("button", { class: "btn", type: "button", onclick: async () => {
+    if (!sel.size) { toast("Select at least one photo first.", true); return; }
+    try { const r = await api("/api/restore", { ids: [...sel] }); toast(`Restored ${plural(r.updated, "photo")} to Review.`); await rerender(); }
+    catch (e) { toast(e.message, true); }
+  } }, "Restore selected");
+  return h("section", { class: "card" }, h("h2", {}, "Not squirrels", h("span", { class: "tag" }, String(dets.length))),
+    h("div", { class: "meta" }, "These are ignored everywhere. Select any that were removed by mistake."), grid, btn);
+}
+
+async function renderSquirrels() {
+  const main = $("#main");
+  const [data, rej] = await Promise.all([api("/api/squirrels"), api("/api/rejected")]);
+  const rerender = async () => { const y = window.scrollY; await show("squirrels"); window.scrollTo(0, y); };
+  main.replaceChildren();
+  if (!data.squirrels.length) main.append(empty("No named squirrels yet. Name a group in the Review tab."));
+  data.squirrels.forEach(s => main.append(squirrelCard(s, rerender)));
+  if (rej.dets.length) main.append(rejectedCard(rej.dets, rerender));
+}
+
+// ---------------------------------------------------------------- Visits tab
+async function renderVisits() {
+  const main = $("#main");
+  const data = await api("/api/visits");
+  main.replaceChildren();
+  if (!data.visits.length) { main.append(empty("No visits yet.")); return; }
+  main.append(h("div", { class: "meta" },
+    `Frames within 5 minutes of each other count as one visit. ${plural(data.visits_total, "visit")} in total.`));
+  for (const v of data.visits) {
+    const grid = h("div", { class: "grid" });
+    v.dets.forEach(d => grid.append(thumb(d, new Set())));
+    main.append(h("section", { class: "card" },
+      h("h2", {}, fmt(v.start),
+        ...v.names.map(n => h("span", { class: "tag" }, n)),
+        v.unreviewed ? h("span", { class: "tag" }, `${v.unreviewed} unreviewed`) : null),
+      h("div", { class: "meta" }, plural(v.count, "frame") + (v.count > v.dets.length ? `, showing ${v.dets.length}` : "")),
+      grid));
+  }
+}
+
+// ---------------------------------------------------------------- shell
+async function refreshSummary() {
+  const s = await api("/api/summary");
+  state.summary = s;
+  $("#chips").textContent = `${plural(s.total, "crop")} - ${s.to_review} to review - ${plural(s.names.length, "squirrel")}`;
+  $("#names").replaceChildren(...s.names.map(n => h("option", { value: n })));
+}
+
+async function show(tab) {
+  state.tab = tab;
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  try {
+    await refreshSummary();
+    await ({ review: renderReview, squirrels: renderSquirrels, visits: renderVisits })[tab]();
+  } catch (e) {
+    $("#main").replaceChildren(empty("Something went wrong: " + e.message));
+  }
+}
+
+document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("click", () => show(b.dataset.tab)));
+show("review");
+</script>
+</body>
+</html>
