@@ -31,12 +31,31 @@ services:
       SQUIRREL_WHOLE: ${SQUIRREL_WHOLE:-0}      # 1 = pad to square, no cropping (see README)
       HF_HUB_DISABLE_TELEMETRY: "1"            # no anonymous usage pings when downloading models
       DO_NOT_TRACK: "1"
+      # --- story writer + phone delivery (see README "Drama episodes") ---
+      TZ: ${TZ:-America/Los_Angeles}
+      STORY_PROVIDER: ${STORY_PROVIDER:-template}
+      STORY_URL: ${STORY_URL:-}
+      STORY_MODEL: ${STORY_MODEL:-}
+      STORY_API_KEY: ${STORY_API_KEY:-}
+      STORY_SHOW_NAME: ${STORY_SHOW_NAME:-}
+      STORY_NOTIFY: ${STORY_NOTIFY:-none}
+      STORY_TIME: ${STORY_TIME:-18:00}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+      NTFY_SERVER: ${NTFY_SERVER:-}
+      NTFY_TOPIC: ${NTFY_TOPIC:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"       # reach an LLM server (Ollama etc.) running on the host
     volumes:
       - ./data:/data                              # db, crops, benchmark datasets, outputs
       - ${PHOTOS_DIR:-./data/photos}:/photos:ro   # YOUR photos, mounted read-only at /photos
       - ./squirrelid.py:/app/squirrelid.py        # edit on host, no rebuild needed
       - ./fetch_dataset.py:/app/fetch_dataset.py
       - ./extract_frames.py:/app/extract_frames.py
+      - ./featuretest.py:/app/featuretest.py
+      - ./posetest.py:/app/posetest.py
+      - ./stories.py:/app/stories.py
       - hf-cache:/hf-cache                        # model + dataset downloads persist
 
   # Web UI for reviewing and labeling:   docker compose up -d ui   then open http://localhost:8080
@@ -50,12 +69,59 @@ services:
       - "${UI_BIND:-127.0.0.1}:${UI_PORT:-8080}:8080"
     environment:
       SQUIRREL_DATA: ${UI_DATA:-/data}            # UI_DATA=/data/dev to browse stand-in data
+      # --- story writer + phone delivery (see README "Drama episodes") ---
+      TZ: ${TZ:-America/Los_Angeles}
+      STORY_PROVIDER: ${STORY_PROVIDER:-template}
+      STORY_URL: ${STORY_URL:-}
+      STORY_MODEL: ${STORY_MODEL:-}
+      STORY_API_KEY: ${STORY_API_KEY:-}
+      STORY_SHOW_NAME: ${STORY_SHOW_NAME:-}
+      STORY_NOTIFY: ${STORY_NOTIFY:-none}
+      STORY_TIME: ${STORY_TIME:-18:00}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+      NTFY_SERVER: ${NTFY_SERVER:-}
+      NTFY_TOPIC: ${NTFY_TOPIC:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"       # reach an LLM server (Ollama etc.) running on the host
     volumes:
       - ./data:/data
       - ${PHOTOS_DIR:-./data/photos}:/photos:ro   # so the full source photo can be shown
       - ./squirrelid.py:/app/squirrelid.py
+      - ./stories.py:/app/stories.py
       - ./webapp.py:/app/webapp.py
       - ./ui.html:/app/ui.html
+    restart: unless-stopped
+
+  # Daily episode: at STORY_TIME each day, writes the episode and sends it to your phones.
+  #   docker compose up -d digest
+  digest:
+    build: *build
+    image: squirrelid:dev
+    entrypoint: ["python3", "/app/stories.py", "schedule"]
+    environment:
+      SQUIRREL_DATA: ${UI_DATA:-/data}
+      # --- story writer + phone delivery (see README "Drama episodes") ---
+      TZ: ${TZ:-America/Los_Angeles}
+      STORY_PROVIDER: ${STORY_PROVIDER:-template}
+      STORY_URL: ${STORY_URL:-}
+      STORY_MODEL: ${STORY_MODEL:-}
+      STORY_API_KEY: ${STORY_API_KEY:-}
+      STORY_SHOW_NAME: ${STORY_SHOW_NAME:-}
+      STORY_NOTIFY: ${STORY_NOTIFY:-none}
+      STORY_TIME: ${STORY_TIME:-18:00}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+      NTFY_SERVER: ${NTFY_SERVER:-}
+      NTFY_TOPIC: ${NTFY_TOPIC:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"       # reach an LLM server (Ollama etc.) running on the host
+    volumes:
+      - ./data:/data
+      - ./squirrelid.py:/app/squirrelid.py
+      - ./stories.py:/app/stories.py
     restart: unless-stopped
 
 volumes:

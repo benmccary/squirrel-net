@@ -6,6 +6,7 @@ It reads and writes the same SQLite database as squirrelid.py. It never loads a 
 no GPU. The same JSON API is what a Telegram/n8n flow would call later.
 """
 import re
+from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +15,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 import squirrelid as sq
+import stories as st
 
 app = FastAPI(title="squirrelid", docs_url=None, redoc_url=None)
 UI_FILE = Path(__file__).with_name("ui.html")
@@ -162,10 +164,12 @@ def squirrels(con=Depends(get_db)):
     by = {}
     for r in rows:
         by.setdefault(r[8], []).append(r)
+    persona = {n: t for n, t in con.execute("SELECT name, text FROM personas")}
     result = []
     for name, rs in by.items():
         times = [r[7] or 0 for r in rs]
-        result.append({"name": name, "count": len(rs), "visits": count_visits(times),
+        result.append({"name": name, "persona": persona.get(name) or "",
+                       "count": len(rs), "visits": count_visits(times),
                        "first": min(times), "last": max(times),
                        "preview": [det(r) for r in rs[-24:][::-1]]})
     return {"squirrels": result}
@@ -267,7 +271,95 @@ def rename(req: RenameReq, con=Depends(get_db)):
     if old == new:
         return {"updated": 0, "name": new}
     cur = con.execute("UPDATE detections SET name=? WHERE name=?", (new, old))
+    if con.execute("SELECT 1 FROM personas WHERE name=?", (new,)).fetchone():
+        con.execute("DELETE FROM personas WHERE name=?", (old,))
+    else:
+        con.execute("UPDATE personas SET name=? WHERE name=?", (new, old))
     con.commit()
     if cur.rowcount == 0:
         raise HTTPException(404, "No such squirrel.")
     return {"updated": cur.rowcount, "name": new}
+
+
+# ----------------------------------------------------------------------------- personalities
+class PersonaReq(BaseModel):
+    name: str
+    text: str
+
+
+@app.post("/api/persona")
+def set_persona(req: PersonaReq, con=Depends(get_db)):
+    text = re.sub(r"[ \t]+", " ", req.text or "").strip()
+    if len(text) > 600:
+        raise HTTPException(400, "Keep the personality under 600 characters.")
+    if not con.execute("SELECT 1 FROM detections WHERE name=? LIMIT 1", (req.name,)).fetchone():
+        raise HTTPException(404, "No such squirrel.")
+    if text:
+        con.execute("INSERT OR REPLACE INTO personas(name, text, updated) VALUES (?,?,strftime('%s','now'))",
+                    (req.name, text))
+    else:
+        con.execute("DELETE FROM personas WHERE name=?", (req.name,))
+    con.commit()
+    return {"name": req.name, "text": text}
+
+
+# ----------------------------------------------------------------------------- stories
+class GenReq(BaseModel):
+    day: str | None = None
+
+
+def parse_day(text):
+    if not text:
+        return st.today()
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise HTTPException(400, "Day must look like 2026-11-21.") from None
+
+
+@app.get("/api/stories/config")
+def stories_config():
+    c = st.cfg()
+    return {"provider": c["provider"], "model": c["model"], "notify": c["notify"], "show": c["show"],
+            "time": c["time"], "today": st.today().isoformat()}
+
+
+@app.get("/api/stories")
+def stories_list(limit: int = Query(30, ge=1, le=200), con=Depends(get_db)):
+    return {"stories": st.list_stories(con, limit)}
+
+
+@app.get("/api/facts")
+def facts(day: str | None = None, con=Depends(get_db)):
+    return st.build_facts(con, parse_day(day))
+
+
+@app.post("/api/stories/generate")
+def stories_generate(req: GenReq, con=Depends(get_db)):
+    day = parse_day(req.day)
+    try:
+        return st.generate(con, day)
+    except RuntimeError as e:
+        raise HTTPException(502, str(e)) from None
+    except (KeyError, IndexError, TypeError):
+        raise HTTPException(502, "The writer service answered in a format I did not expect.") from None
+
+
+@app.post("/api/stories/{story_id}/send")
+def stories_send(story_id: int, con=Depends(get_db)):
+    if not st.get_story(con, story_id):
+        raise HTTPException(404, "No such story.")
+    try:
+        return {"messages": st.send_story(con, story_id)}
+    except RuntimeError as e:
+        raise HTTPException(502, str(e)) from None
+
+
+@app.post("/api/stories/{story_id}/delete")
+def stories_delete(story_id: int, con=Depends(get_db)):
+    st.ensure_table(con)
+    cur = con.execute("DELETE FROM stories WHERE id=?", (story_id,))
+    con.commit()
+    if cur.rowcount == 0:
+        raise HTTPException(404, "No such story.")
+    return {"deleted": story_id}

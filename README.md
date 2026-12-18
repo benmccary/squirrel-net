@@ -167,6 +167,60 @@ Three individuals are pre-named so you can see the "looks like ..." suggestions.
 `UI_DATA=` line from `.env`, run `docker compose up -d --force-recreate ui` again, and optionally
 `rm -r data/dev`.
 
+## Drama episodes: personalities and daily updates to your phones
+
+Each night the system turns the day's sightings into a reality-TV episode. It works in two steps so the
+drama never lies about the facts: first it builds a **fact sheet** from the database (who showed up, when,
+how many visits, who is back after days away, who arrived right after whom, unidentified visitors), then a
+**writer** turns it into gossip. The writer may invent feelings and quotes but not events, and every
+episode has a collapsible **"The receipts"** list showing what really happened.
+
+1. **Name squirrels** in the Review tab, then in the **Squirrels** tab write a personality for each one
+   (for example: *"Dramatic, entitled, convinced every peanut is hers."*) and press **Save personality**.
+2. Open the **Stories** tab, pick a day and press **Generate episode**.
+3. Optional: set up a better writer and phone delivery below, then `docker compose up -d digest` for an
+   automatic episode every day at `STORY_TIME` (default 18:00, in your `TZ`).
+
+Command line equivalents (run `docker compose run --rm --entrypoint python3 squirrelid /app/stories.py ...`):
+`facts`, `prompt`, `generate`, `send`, `daily`, `schedule`, `list`.
+
+**Writers** (`STORY_PROVIDER` in `.env`):
+
+- `template`: built in, no AI, so the output is simple and repetitive. Good for checking the plumbing.
+- `openai`: any OpenAI-compatible server, which keeps everything on your machine. For Ollama on the host:
+  `STORY_URL=http://host.docker.internal:11434/v1` and `STORY_MODEL=<a model you pulled>`.
+- `anthropic`: Claude through the API (`STORY_API_KEY`). This sends the text fact sheet and personalities to
+  Anthropic, never photos. Skip it if you want nothing to leave your network.
+
+**Phones** (`STORY_NOTIFY` in `.env`):
+
+- `telegram`: talk to @BotFather to create a bot and copy the token into `TELEGRAM_BOT_TOKEN`; send your bot
+  a message (your wife too), then open `https://api.telegram.org/bot<token>/getUpdates` to find each chat id
+  and put them in `TELEGRAM_CHAT_ID` separated by commas.
+- `discord`: create a webhook in a channel (Channel settings, Integrations) and set `DISCORD_WEBHOOK_URL`.
+- `ntfy`: install the ntfy app, subscribe to a long random topic name and set `NTFY_TOPIC`.
+
+Delivery uses the internet (Telegram, Discord or ntfy), which is the one place the story feature talks to an
+outside service, and only with the episode text.
+
+### Proof of concept with the hyena dataset
+
+```bash
+docker compose run --rm -e SQUIRREL_DATA=/data/dev squirrelid devdata /data/bench/SpottedHyenaID109 --reset
+echo "UI_DATA=/data/dev" >> .env
+docker compose up -d --force-recreate ui
+```
+
+This loads 8 hyenas as stand-in squirrels (3 pre-named with personalities, the rest unnamed) and a made-up
+week of visits: Bandit comes every day, Duchess disappears for three days and returns today, Chunk keeps
+showing up right after Bandit. Open the Stories tab and generate an episode. The photos are real
+hyena crops, but the timeline is simulated, so the drama is a demonstration of the pipeline.
+
+**Honest limits right now:** stories only use names you assigned by hand (automatic identification of new
+photos is not saved to the database yet, so for a real daily loop you label in the UI first). "Behaviour" means
+appearances, timing and overlaps; it cannot see actions like eating or fighting (that would need a
+video-capable vision model later).
+
 ## Getting your first photos: video clips
 
 Prop a phone at the window and record a few minutes of the feeder, then turn the clip into stills:

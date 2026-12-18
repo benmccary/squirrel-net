@@ -15,9 +15,10 @@ __pycache__/
 venv/
 
 # AI model downloads (HuggingFace, PyTorch caches)
-.pt
-.safetensors
-.gguf
+*.pt
+*.safetensors
+*.gguf
+*.onnx
 .cache/huggingface/
 .cache/torch/
 models/
@@ -26,3 +27,8 @@ models/
 .vscode/
 .idea/
 .DS_Store
+
+# Databases and generated output
+*.db
+*.db-wal
+*.db-shm

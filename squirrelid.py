@@ -201,6 +201,7 @@ def db():
     con.executescript("""
         CREATE TABLE IF NOT EXISTS processed(src TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
+        CREATE TABLE IF NOT EXISTS personas(name TEXT PRIMARY KEY, text TEXT, updated REAL);
         CREATE TABLE IF NOT EXISTS detections(
             id INTEGER PRIMARY KEY, src TEXT, crop TEXT,
             x1 REAL, y1 REAL, x2 REAL, y2 REAL, score REAL, taken REAL,
@@ -623,8 +624,19 @@ def cmd_augtest(args):
     print("This only tests robustness to image changes, not to a squirrel changing pose or lighting.")
 
 
+DEMO_NAMES = ["Bandit", "Duchess", "Chunk", "Pickles", "Nutmeg", "Waffles", "Gizmo", "Pearl"]
+DEMO_PERSONAS = {
+    "Bandit": "Self-appointed feeder boss. Dramatic, entitled, convinced every peanut is rightfully hers. Never apologizes.",
+    "Duchess": "Glamorous and fashionably late. Hates being ignored and will vanish for days just to make a point.",
+    "Chunk": "Sweet but oblivious. Chronically hungry, loyal to anyone who shares, cries easily.",
+    "Pickles": "Paranoid conspiracy theorist. Is convinced the feeder is being watched. (It is.)",
+    "Nutmeg": "Quiet overachiever who secretly keeps score of everyone's visits.",
+}
+
+
 def cmd_devdata(args):
-    """Load a folder-per-individual dataset as stand-in crops so the web UI can be tried without real photos."""
+    """Load a folder-per-individual dataset as stand-in crops, with a made-up week of visits, so the web UI
+    and the story writer can be tried without real photos."""
     if not DATA.name.startswith("dev") and not args.force:
         sys.exit(f"Refusing to write stand-in data into {DATA}. Use a separate folder, e.g.\n"
                  "  docker compose run --rm -e SQUIRREL_DATA=/data/dev squirrelid devdata /data/bench/<dataset>\n"
@@ -634,30 +646,88 @@ def cmd_devdata(args):
     con = db()
     check_embedder(con)
     CROPS.mkdir(parents=True, exist_ok=True)
+    if args.reset:
+        for table in ("detections", "personas", "processed"):
+            con.execute(f"DELETE FROM {table}")
+        con.execute("DROP TABLE IF EXISTS stories")
+        con.commit()
+        for f in CROPS.glob("*.jpg"):
+            f.unlink()
     rng = random.Random(0)
     dirs = sorted(p for p in Path(args.path).iterdir() if p.is_dir())
     rng.shuffle(dirs)
-    now, n = time.time(), 0
-    for di, d in enumerate(tqdm(dirs[:args.n_ids])):
+    dirs = dirs[:args.n_ids]
+
+    # one embedding + thumbnail per source photo; every fake "frame" reuses them
+    pool = []
+    for d in tqdm(dirs, desc="embedding"):
         files = list_images([d])[:args.per_id]
-        for k0 in range(0, len(files), 3):           # up to 3 frames per fake visit
-            visit_t = now - rng.uniform(0, 5 * 86400)
-            chunk = files[k0:k0 + 3]
-            imgs = [open_image(f) for f in chunk]
-            embs = embed(imgs)
-            for j, (f, img, e) in enumerate(zip(chunk, imgs, embs)):
-                name = d.name if di < args.label_first else None
-                cur = con.execute(
-                    "INSERT INTO detections(src,x1,y1,x2,y2,score,taken,emb,name) VALUES (?,?,?,?,?,?,?,?,?)",
-                    (str(f), 0, 0, img.width, img.height, 1.0, visit_t + 4 * j,
-                     e.astype(np.float32).tobytes(), name))
-                path = CROPS / f"{cur.lastrowid:06d}.jpg"
-                ImageOps.contain(img, (512, 512)).save(path, quality=90)
-                con.execute("UPDATE detections SET crop=? WHERE id=?", (str(path), cur.lastrowid))
-                n += 1
+        imgs = [open_image(f) for f in files]
+        pool.append((files, imgs, embed(imgs)))
+
+    now = time.time()
+    lt = time.localtime(now)
+    midnight = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+    habit_hours = [7.5, 12.5, 17.0, 9.0, 15.0, 8.0, 18.5, 11.0]
+
+    def place(off, hour):
+        """Start time for a visit `off` days ago; today's visits are always safely in the past."""
+        t = midnight - off * 86400 + hour * 3600 + rng.uniform(-1200, 1200)
+        if off == 0 and t > now - 2400:
+            t = max(midnight + 60, now - rng.uniform(2700, 4 * 3600))
+        return t
+
+    def frames(start):
+        n = rng.randint(2, 4)
+        return [start + sum(rng.uniform(3, 6) for _ in range(k)) for k in range(n)]
+
+    schedule = []    # (individual index, [frame times])
+    bandit_first = {}
+    for off in range(args.days - 1, -1, -1):
+        for i in range(len(dirs)):
+            named = i < args.label_first
+            if i == 1 and args.days >= 5 and 1 <= off <= 3:
+                continue                                    # Duchess vanishes for three days to make a point
+            if i != 0 and rng.random() > (0.85 if named else 0.5):
+                continue
+            for k in range(2 if i == 0 else rng.randint(1, 2)):
+                hour = habit_hours[i % 8] + k * 4.5
+                if i == 2 and k == 0 and off in bandit_first and off % 2 == 0:
+                    start = bandit_first[off] + rng.uniform(40, 90)       # arrives right after Bandit leaves
+                elif i == 2 and k == 0 and off == 1 and off in bandit_first:
+                    start = bandit_first[off] + rng.uniform(2, 8)         # shows up while Bandit is still there
+                else:
+                    start = place(off, hour)
+                ft = frames(start)
+                if i == 0 and k == 0:
+                    bandit_first[off] = ft[-1]
+                schedule.append((i, ft))
+    schedule.sort(key=lambda v: v[1][0])
+
+    n = 0
+    for i, ft in schedule:
+        files, imgs, embs = pool[i]
+        name = None
+        if i < args.label_first:
+            name = DEMO_NAMES[i] if i < len(DEMO_NAMES) else f"{DEMO_NAMES[i % len(DEMO_NAMES)]} {i}"
+        for j, t in enumerate(ft):
+            k = (j + int(t)) % len(files)
+            cur = con.execute(
+                "INSERT INTO detections(src,x1,y1,x2,y2,score,taken,emb,name) VALUES (?,?,?,?,?,?,?,?,?)",
+                (str(files[k]), 0, 0, imgs[k].width, imgs[k].height, 1.0, t,
+                 embs[k].astype(np.float32).tobytes(), name))
+            path = CROPS / f"{cur.lastrowid:06d}.jpg"
+            ImageOps.contain(imgs[k], (512, 512)).save(path, quality=90)
+            con.execute("UPDATE detections SET crop=? WHERE id=?", (str(path), cur.lastrowid))
+            n += 1
+    for i in range(min(args.label_first, len(dirs))):
+        nm = DEMO_NAMES[i] if i < len(DEMO_NAMES) else f"{DEMO_NAMES[i % len(DEMO_NAMES)]} {i}"
+        con.execute("INSERT OR REPLACE INTO personas(name, text, updated) VALUES (?,?,?)",
+                    (nm, DEMO_PERSONAS.get(nm, "Mysterious. Mostly just here for the snacks."), now))
     con.commit()
-    print(f"loaded {n} stand-in crops into {DB_PATH} ({args.label_first} individuals pre-named, "
-          f"the rest unreviewed)")
+    print(f"loaded {n} stand-in frames in {len(schedule)} visits over {args.days} days into {DB_PATH}.\n"
+          f"{min(args.label_first, len(dirs))} squirrels are named (with personalities); the rest show up as "
+          "unidentified visitors until you name them in the web UI.")
 
 
 def main():
@@ -705,10 +775,12 @@ def main():
     s.set_defaults(fn=cmd_bench)
     s = sub.add_parser("devdata")
     s.add_argument("path", help="folder-per-individual dataset, e.g. /data/bench/SpottedHyenaID109")
-    s.add_argument("--n-ids", type=int, default=12, help="how many individuals to load")
-    s.add_argument("--per-id", type=int, default=8)
+    s.add_argument("--n-ids", type=int, default=8, help="how many individuals to load")
+    s.add_argument("--per-id", type=int, default=6, help="photos per individual to use")
+    s.add_argument("--days", type=int, default=7, help="length of the made-up history")
     s.add_argument("--label-first", type=int, default=3,
-                   help="pre-name this many individuals (to try the 'looks like ...' suggestions)")
+                   help="how many individuals to pre-name (with personalities); the rest stay unidentified")
+    s.add_argument("--reset", action="store_true", help="wipe the stand-in database first")
     s.add_argument("--force", action="store_true")
     s.set_defaults(fn=cmd_devdata)
     s = sub.add_parser("augtest")

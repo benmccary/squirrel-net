@@ -26,8 +26,8 @@ from pathlib import Path
 CAPTURE_DIR = str(Path.home() / "squirrels" / "photos")
 # Desktop host for sending photos via SSH
 # Replace with your desktop's username and IP address
-DESKTOP_HOST = "youruser@desktop-ip"  # e.g., "benmccary@192.168.1.50"
-DESKTOP_FOLDER = "/home/benmccary/dev/squirrels/photos/incoming"
+DESKTOP_HOST = "youruser@desktop-ip"  # e.g., "user@192.168.1.50"
+DESKTOP_FOLDER = "/path/on/desktop/to/photos/incoming"
 
 # Trigger mode: "pir" (PIR sensor on GPIO pin) or "periodic" (every N seconds)
 TRIGGER_MODE = "pir"          # "pir" or "periodic"

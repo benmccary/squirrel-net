@@ -44,7 +44,7 @@
           background: rgba(0,0,0,.55); color: #fff; cursor: pointer; font-size: 14px; line-height: 24px; padding: 0; }
   .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .bar .note { color: var(--muted); font-size: 13px; margin-left: auto; }
-  input[type=text], input:not([type]) { font: inherit; padding: 7px 10px; border-radius: 8px;
+  input[type=text], input[type=date], input:not([type]) { font: inherit; padding: 7px 10px; border-radius: 8px;
          border: 1px solid var(--line); background: var(--bg); color: var(--fg); min-width: 190px; }
   button.btn { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line);
                background: var(--card); color: var(--fg); cursor: pointer; }
@@ -54,6 +54,14 @@
   .tools { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-bottom: 14px;
            color: var(--muted); font-size: 13px; }
   .tools input[type=range] { width: 200px; vertical-align: middle; }
+  textarea { font: inherit; width: 100%; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line);
+             background: var(--bg); color: var(--fg); resize: vertical; }
+  .persona { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0 8px; }
+  .persona textarea { flex: 1; }
+  .story p { margin: 0 0 10px; white-space: pre-wrap; }
+  .story details { margin: 8px 0 12px; color: var(--muted); font-size: 14px; }
+  .story summary { cursor: pointer; }
+  .story ul { margin: 6px 0 0; padding-left: 20px; }
   .empty { text-align: center; color: var(--muted); padding: 40px 10px; }
   code { background: var(--card); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; font-size: 13px; }
   .tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
@@ -79,6 +87,7 @@
     <button type="button" data-tab="review" class="on">Review</button>
     <button type="button" data-tab="squirrels">Squirrels</button>
     <button type="button" data-tab="visits">Visits</button>
+    <button type="button" data-tab="stories">Stories</button>
   </nav>
   <div id="chips"></div>
 </header>
@@ -298,9 +307,17 @@ function squirrelCard(s, rerender) {
     try { const r = await api("/api/rename", { old: s.name, new: n }); toast(`Renamed to ${r.name}.`); await rerender(); }
     catch (e) { toast(e.message, true); }
   } }, "Rename / merge");
+  const persona = h("textarea", { rows: "2", maxlength: "600", "aria-label": `Personality of ${s.name}`,
+    placeholder: "Personality for the story writer, e.g. \"Dramatic, entitled, convinced every peanut is hers.\"" });
+  persona.value = s.persona || "";
+  const savePersona = h("button", { class: "btn", type: "button", onclick: async () => {
+    try { await api("/api/persona", { name: s.name, text: persona.value }); toast(`Saved ${s.name}'s personality.`); }
+    catch (e) { toast(e.message, true); }
+  } }, "Save personality");
   return h("section", { class: "card" },
     h("h2", {}, s.name, h("span", { class: "tag" }, plural(s.count, "crop")), h("span", { class: "tag" }, plural(s.visits, "visit"))),
     h("div", { class: "meta" }, `${fmt(s.first)} to ${fmt(s.last)}`),
+    h("div", { class: "persona" }, persona, savePersona),
     grid, h("div", { class: "bar" }, more, rename), h("div", { style: "height:8px" }), a.el);
 }
 
@@ -347,6 +364,52 @@ async function renderVisits() {
   }
 }
 
+// ---------------------------------------------------------------- Stories tab
+function storyCard(s, rerender) {
+  const paras = s.body.split(/\n{2,}/).map(p => h("p", {}, p));
+  const receipts = h("details", {}, h("summary", {}, "The receipts (what actually happened)"),
+    h("ul", {}, ...s.receipts.map(r => h("li", {}, r))));
+  const send = h("button", { class: "btn", type: "button", onclick: async () => {
+    send.disabled = true;
+    try { const r = await api(`/api/stories/${s.id}/send`, {}); toast(`Sent ${plural(r.messages, "message")} to your phones.`); await rerender(); }
+    catch (e) { toast(e.message, true); send.disabled = false; }
+  } }, s.sent ? "Send again" : "Send to phones");
+  const del = h("button", { class: "btn danger", type: "button", onclick: async () => {
+    if (!window.confirm("Delete this episode?")) return;
+    try { await api(`/api/stories/${s.id}/delete`, {}); await rerender(); } catch (e) { toast(e.message, true); }
+  } }, "Delete");
+  return h("article", { class: "card story" },
+    h("h2", {}, s.title, h("span", { class: "tag" }, s.day), s.sent ? h("span", { class: "tag" }, "sent") : null),
+    h("div", { class: "meta" }, `Written ${fmt(s.created)} by ${s.provider}${s.model ? " / " + s.model : ""}`),
+    ...paras, receipts, h("div", { class: "bar" }, send, del));
+}
+
+async function renderStories() {
+  const main = $("#main");
+  const [cfg, data] = await Promise.all([api("/api/stories/config"), api("/api/stories")]);
+  const rerender = async () => { const y = window.scrollY; await show("stories"); window.scrollTo(0, y); };
+  main.replaceChildren();
+  const day = h("input", { type: "date", value: cfg.today, "aria-label": "Day to write about" });
+  const btn = h("button", { class: "btn primary", type: "button", onclick: async () => {
+    btn.disabled = true;
+    const label = btn.textContent;
+    btn.textContent = "Spilling the tea...";
+    try { const s = await api("/api/stories/generate", { day: day.value }); toast(`New episode: ${s.title}`); await rerender(); }
+    catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = label; }
+  } }, "Generate episode");
+  const writer = cfg.provider === "template"
+    ? "Writer: the built-in template (no AI, so it is basic). Point STORY_PROVIDER at a model for real drama; see the README."
+    : `Writer: ${cfg.provider}${cfg.model ? " / " + cfg.model : ""}.`;
+  const phones = cfg.notify === "none" ? "Phones: not set up yet (see the README)."
+    : `Phones: ${cfg.notify}. A daily episode goes out at ${cfg.time} when the digest service is running.`;
+  main.append(h("div", { class: "tools" }, h("label", {}, "Episode for ", day), btn, h("span", {}, writer + " " + phones)));
+  if (!data.stories.length) {
+    main.append(empty("No episodes yet. Give your squirrels personalities in the Squirrels tab, then generate one."));
+    return;
+  }
+  data.stories.forEach(s => main.append(storyCard(s, rerender)));
+}
+
 // ---------------------------------------------------------------- shell
 async function refreshSummary() {
   const s = await api("/api/summary");
@@ -360,7 +423,7 @@ async function show(tab) {
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   try {
     await refreshSummary();
-    await ({ review: renderReview, squirrels: renderSquirrels, visits: renderVisits })[tab]();
+    await ({ review: renderReview, squirrels: renderSquirrels, visits: renderVisits, stories: renderStories })[tab]();
   } catch (e) {
     $("#main").replaceChildren(empty("Something went wrong: " + e.message));
   }

@@ -18,3 +18,5 @@ requests
 python-docx
 pyinaturalist
 gdown
+# Time zones for the daily episode (python:zoneinfo needs this on slim systems)
+tzdata

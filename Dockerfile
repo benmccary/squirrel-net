@@ -23,6 +23,6 @@ COPY requirements.txt .
 RUN python3 -m pip install --no-cache-dir -c /tmp/torch-constraints.txt -r requirements.txt \
  && python3 -m pip install --no-cache-dir --no-deps wildlife-datasets
 
-COPY squirrelid.py fetch_dataset.py extract_frames.py webapp.py ui.html ./
+COPY squirrelid.py fetch_dataset.py extract_frames.py featuretest.py webapp.py stories.py ui.html ./
 
 ENTRYPOINT ["python3", "/app/squirrelid.py"]
