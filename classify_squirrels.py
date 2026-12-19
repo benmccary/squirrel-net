@@ -34,7 +34,7 @@ SQUIRRELS_DIR = PROJECT_ROOT / "photos" / "squirrels"
 NOT_SQUIRRELS_DIR = PROJECT_ROOT / "photos" / "not-squirrels"
 
 DOCKER_IMAGE = "squirrel-detector:latest"
-CONFIDENCE_THRESHOLD = 0.3
+CONFIDENCE_THRESHOLD = 0.15
 
 
 def ensure_dirs():

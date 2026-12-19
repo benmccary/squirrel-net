@@ -16,4 +16,5 @@ RUN apt-get update -qq && \
     python3 -c "from ultralytics import YOLO; print('YOLO OK')" 2>&1
 
 COPY detect.py .
+COPY yolov8n-oiv7.pt .
 CMD ["python3", "detect.py"]
